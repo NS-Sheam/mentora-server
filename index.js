@@ -6,6 +6,7 @@ const { createRemoteJWKSet, jwtVerify } = require('jose-cjs');
 dotenv.config();
 const app = express();
 app.use(cors());
+app.use(express.json());
 const port = process.env.PORT || 8080;
 
 const uri = process.env.MONGODB_URI;
@@ -51,14 +52,15 @@ const verifyToken = async (req, res, next) => {
 async function run() {
   try {
     // Connect the client to the server	(optional starting in v4.7)
-    await client.connect();
+    // await client.connect();
     // Send a ping to confirm a successful connection
     // await client.db('admin').command({ ping: 1 });
     const db = client.db('mentoradb');
     const coursesCollection = db.collection('courses');
+    const enrollmentCollection = db.collection('enrollments');
 
     app.get('/courses', async (req, res) => {
-      console.log(req.query);
+      //   console.log(req.query);
 
       const { search } = req.query;
 
@@ -69,15 +71,37 @@ async function run() {
       if (search) {
         //   console.log('from serch 1');
 
-        cursor = await coursesCollection.find({ title: { $regex: search, $options: 'i' } }).toArray();
+        // React core concept => Core
+        // cursor = await coursesCollection.find({
+        //   title: {
+        //     $regex: search,
+        //     $options: 'i',
+        //   },
+        // });
+        cursor = await coursesCollection.find({
+          $or: [
+            {
+              title: {
+                $regex: search,
+                $options: 'i',
+              },
+            },
+            {
+              instructor: {
+                $regex: search,
+                $options: 'i',
+              },
+            },
+          ],
+        });
 
-        //   console.log(cursor, 'from search');
+        // console.log(cursor, 'from search');
       } else {
         cursor = coursesCollection.find();
       }
 
       const result = await cursor.toArray();
-      console.log(result);
+      //   console.log(result);
 
       // console.log(result);
       res.send(result);
@@ -97,6 +121,42 @@ async function run() {
       //   console.log(courseId);
       const query = { _id: new ObjectId(courseId) };
       const result = await coursesCollection.findOne(query);
+      res.send(result);
+    });
+
+    app.get('/enrollments/:userId', verifyToken, async (req, res) => {
+      const { userId } = req.params;
+      const result = await enrollmentCollection.find({ userId: userId }).toArray();
+      res.send(result);
+    });
+
+    app.patch('/enrollments/:courseId', verifyToken, async (req, res) => {
+      //   console.log('from enrollment');
+
+      const { courseId } = req.params;
+      const enrollmentData = req.body;
+
+      const course = await coursesCollection.findOne({ _id: new ObjectId(courseId) });
+
+      if (!course) {
+        return res.status(404).json({ message: 'Course not found' });
+      }
+      await coursesCollection.updateOne(
+        { _id: new ObjectId(courseId) },
+        {
+          $inc: { enrollCount: 1 },
+          $set: {
+            lastEnrolledAt: new Date(),
+          },
+        }
+      );
+      //   console.log(enrollmentData);
+
+      const result = await enrollmentCollection.insertOne({
+        ...enrollmentData,
+        enrolledAt: new Date(),
+      });
+
       res.send(result);
     });
 
