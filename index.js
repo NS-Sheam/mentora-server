@@ -38,7 +38,7 @@ const verifyToken = async (req, res, next) => {
   }
 
   try {
-    const JWKS = createRemoteJWKSet(new URL('http://localhost:3000/api/auth/jwks'));
+    const JWKS = createRemoteJWKSet(new URL(`${process.env.CLIENT_URL}/api/auth/jwks`));
     const { payload } = await jwtVerify(token, JWKS);
     req.user = payload;
 
@@ -58,6 +58,12 @@ async function run() {
     const db = client.db('mentoradb');
     const coursesCollection = db.collection('courses');
     const enrollmentCollection = db.collection('enrollments');
+
+    app.post('/courses', verifyToken, async (req, res) => {
+      const data = req.body;
+      const result = await coursesCollection.insertOne(data);
+      res.send(result);
+    });
 
     app.get('/courses', async (req, res) => {
       //   console.log(req.query);
@@ -154,12 +160,29 @@ async function run() {
 
       const result = await enrollmentCollection.insertOne({
         ...enrollmentData,
+        courseId: course?._id,
         enrolledAt: new Date(),
       });
 
       res.send(result);
     });
 
+    app.delete('/enrollments/:id', verifyToken, async (req, res) => {
+      const { id } = req.params;
+
+      const enrollment = await enrollmentCollection.findOne({ _id: new ObjectId(id) });
+      const courseId = enrollment?.courseId;
+      const result = await enrollmentCollection.deleteOne({ _id: new ObjectId(id) });
+
+      await coursesCollection.updateOne(
+        { _id: courseId },
+        {
+          $inc: { enrollCount: -1 },
+        }
+      );
+
+      res.send(result);
+    });
     console.log('Pinged your deployment. You successfully connected to MongoDB!');
   } finally {
     // Ensures that the client will close when you finish/error
